@@ -7,3 +7,16 @@ jobs:
       - uses: actions/checkout@v7
       - run: pip install -r audio-engine/requirements.txt
       - run: cd audio-engine && python -m unittest -v
+      - name: Gerar as vozes
+        if: hashFiles('voz.*') != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -i "$(ls voz.* | head -n 1)" -ac 1 -ar 44100 -c:a pcm_s16le /tmp/entrada.wav
+          cd audio-engine
+          python harmonia.py /tmp/entrada.wav --saida ../resultado
+      - uses: actions/upload-artifact@v7
+        if: hashFiles('resultado/**') != ''
+        with:
+          name: vozes-geradas
+          path: resultado/
