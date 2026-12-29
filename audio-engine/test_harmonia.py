@@ -52,5 +52,16 @@ class Motor(unittest.TestCase):
                 erros.append(abs(h.midi_de(np.median(t[t > 0])) - alvo) if (t > 0).any() else 99)
             self.assertLess(np.median(erros), 0.4, f"{nome}: {np.round(erros, 2)}")
 
+class VozReal(unittest.TestCase):
+    def test_vibrato_e_voz_abaixo_do_tom(self):
+        f = []
+        for m in MELODIA:
+            t = np.arange(int(SR * 0.8)) / SR
+            f.append(440 * 2 ** ((m - 0.35 + 0.6 * np.sin(2 * np.pi * 5.5 * t) - 69) / 12))
+        fase = 2 * np.pi * np.cumsum(np.concatenate(f)) / SR
+        f0 = h.detectar_f0(0.2 * sum(np.sin(k * fase) / k for k in range(1, 8)), SR)
+        self.assertEqual([n[2] for n in h.segmentar(f0)], MELODIA)
+        self.assertAlmostEqual(h.afinacao(f0), -0.35, delta=0.1)
+
 if __name__ == "__main__":
     unittest.main()

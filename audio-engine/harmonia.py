@@ -56,15 +56,40 @@ def detectar_f0(x, sr, fmin=70, fmax=900):
 def midi_de(f):
     return 69 + 12 * np.log2(f / 440)
 
+def suavizar(f0):
+    """Altura em MIDI com a mediana de 190 ms: cerca de um ciclo de vibrato."""
+    m = np.where(f0 > 0, midi_de(np.maximum(f0, 1)), np.nan)
+    y = m.copy()
+    for i in np.where(f0 > 0)[0]:
+        a, b = i, i + 1
+        while a > max(0, i - 9) and f0[a - 1] > 0:
+            a -= 1
+        while b < min(len(f0), i + 10) and f0[b] > 0:
+            b += 1
+        y[i] = np.median(m[a:b])
+    return y
+
+def afinacao(f0):
+    """Quanto o cantor está acima ou abaixo de A=440, em semitons."""
+    m = suavizar(f0)[f0 > 0]
+    return float(np.angle(np.mean(np.exp(2j * np.pi * m))) / (2 * np.pi)) if len(m) else 0.0
+
 def segmentar(f0):
     """Agrupa quadros em notas: (início, fim, midi, altura mediana em Hz)."""
-    m = np.where(f0 > 0, np.round(midi_de(np.maximum(f0, 1))), -1).astype(int)
+    m = suavizar(f0) - afinacao(f0)
     notas, ini = [], 0
     for i in range(1, len(m) + 1):
-        if i == len(m) or m[i] != m[ini]:
-            if m[ini] >= 0 and i - ini >= 8:
-                notas.append((ini / 100, i / 100, int(m[ini]), float(np.median(f0[ini:i]))))
-            ini = i
+        if i < len(m) and not np.isnan(m[ini]) and abs(m[i] - np.median(m[ini:i])) <= 0.7:
+            continue
+        if not np.isnan(m[ini]) and i - ini >= 8:
+            nota = int(round(float(np.median(m[ini:i]))))
+            hz = float(np.median(f0[ini:i]))
+            if notas and notas[-1][2] == nota and ini / 100 - notas[-1][1] < 0.05:
+                antes = notas.pop()
+                notas.append((antes[0], i / 100, nota, (antes[3] + hz) / 2))
+            else:
+                notas.append((ini / 100, i / 100, nota, hz))
+        ini = i
     return notas
 
 def tonalidade(notas):
@@ -127,9 +152,11 @@ def arranjar(notas, acordes, janela):
 def transpor(x, sr, f0, notas, alvos):
     """TD-PSOLA: muda a altura sem mudar duração, preservando os formantes."""
     passo = sr // 100
-    razao = np.ones(len(f0))
-    for (ini, fim, _, hz), alvo in zip(notas, alvos):
-        razao[round(ini * 100):round(fim * 100)] = 440 * 2 ** ((alvo - 69) / 12) / hz
+    razao, desvio = np.ones(len(f0)), afinacao(f0)
+    for k, ((ini, _, _, hz), alvo) in enumerate(zip(notas, alvos)):
+        a = 0 if k == 0 else round(ini * 100)
+        b = round(notas[k + 1][0] * 100) if k + 1 < len(notas) else len(f0)
+        razao[a:b] = 440 * 2 ** ((alvo + desvio - 69) / 12) / hz
     marcas, p = [], 0
     while p < len(x):
         q = min(p // passo, len(f0) - 1)
