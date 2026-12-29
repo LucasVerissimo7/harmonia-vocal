@@ -1,0 +1,9 @@
+name: Testes do motor
+on: [push, workflow_dispatch]
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -r audio-engine/requirements.txt
+      - run: cd audio-engine && python -m unittest -v
